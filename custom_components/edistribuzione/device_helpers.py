@@ -12,10 +12,18 @@ with HA 2026.9).
 
 via_device_id does not exist before HA 2026.8, so the two are chosen at runtime
 based on the Home Assistant version.
+
+Home Assistant 2026.12 turned DeviceInfo from a TypedDict into a dataclass:
+reading, setting or unpacking it like a dict still works but is reported as
+deprecated, and stops working in 2027.12. So DeviceInfo is never used as a
+mapping here: the parent link is passed to its constructor as keyword
+arguments, and the parent device is registered from a plain dict of fields.
+Both work from HA 2025.4 on.
 """
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
@@ -41,7 +49,7 @@ def supporta_via_device_id() -> bool:
 
 
 def assicura_dispositivo_padre(
-    hass: HomeAssistant, entry_id: str, device_info_padre: dict
+    hass: HomeAssistant, entry_id: str, campi_padre: dict[str, Any]
 ) -> str | None:
     """Register (or fetch) the parent device and return its internal id.
 
@@ -59,7 +67,7 @@ def assicura_dispositivo_padre(
         return None
     try:
         dev_reg = dr.async_get(hass)
-        device = dev_reg.async_get_or_create(config_entry_id=entry_id, **device_info_padre)
+        device = dev_reg.async_get_or_create(config_entry_id=entry_id, **campi_padre)
         return device.id
     except Exception:  # noqa: BLE001 - see docstring: must never block
         _LOGGER.exception(
@@ -69,18 +77,14 @@ def assicura_dispositivo_padre(
         return None
 
 
-def collega_al_padre(
-    device_info: dict,
-    identificatori_padre: set[tuple[str, str]],
-    id_padre: str | None,
-) -> dict:
-    """Add the link to the parent device to device_info.
+def campi_collegamento_padre(
+    identificatori_padre: set[tuple[str, str]], id_padre: str | None
+) -> dict[str, Any]:
+    """DeviceInfo keyword arguments that link a device to its parent.
 
     Uses via_device_id when available (HA 2026.8+ and a registered parent),
-    otherwise via_device. Mutates and returns the same dict.
+    otherwise via_device.
     """
     if id_padre is not None:
-        device_info["via_device_id"] = id_padre
-    else:
-        device_info["via_device"] = next(iter(identificatori_padre))
-    return device_info
+        return {"via_device_id": id_padre}
+    return {"via_device": next(iter(identificatori_padre))}

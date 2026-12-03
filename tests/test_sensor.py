@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import EntityCategory
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
@@ -22,6 +23,25 @@ def _entry(hass=None, pods=(POD,)):
     if hass is not None:
         entry.add_to_hass(hass)
     return entry
+
+
+def _campi_dispositivo(info) -> dict:
+    """Device info fields on any HA version: a dataclass from 2026.12, a TypedDict before."""
+    return info.as_dict() if hasattr(info, "as_dict") else dict(info)
+
+
+class _DeviceInfoRigido:
+    """Stand-in for the HA 2026.12 DeviceInfo dataclass that fails on any dict-style use."""
+
+    def __init__(self, **campi):
+        self.__dict__.update(campi)
+
+    def _uso_come_dizionario(self, *args, **kwargs):
+        raise AssertionError("DeviceInfo used as a mapping, deprecated since HA 2026.12")
+
+    __getitem__ = __setitem__ = __contains__ = _uso_come_dizionario
+    keys = items = get = update = _uso_come_dizionario
+    __iter__ = None
 
 
 def _coord(riepilogo=None, pods=(POD,), tipo_pod=TIPO_POD_DEFAULT, lingua="it"):
@@ -68,8 +88,49 @@ def test_sensori_pod_disponibili_anche_se_l_aggiornamento_fallisce():
 )
 def test_modello_dispositivo_segue_la_lingua_del_server(lingua, account, pod):
     coord = _coord(lingua=lingua)
-    assert s.PodConfiguratiSensor(coord, _entry()).device_info["model"] == account
-    assert s.UltimaDataDisponibileSensor(coord, _entry(), POD).device_info["model"] == pod
+    info_account = s.PodConfiguratiSensor(coord, _entry()).device_info
+    info_pod = s.UltimaDataDisponibileSensor(coord, _entry(), POD).device_info
+    assert _campi_dispositivo(info_account)["model"] == account
+    assert _campi_dispositivo(info_pod)["model"] == pod
+
+
+async def test_device_info_mai_usato_come_dizionario(hass, monkeypatch):
+    """Parent registered from plain fields, POD linked via the DeviceInfo constructor."""
+    monkeypatch.setattr(s, "DeviceInfo", _DeviceInfoRigido)
+    entry = _entry(hass, pods=[POD])
+    coord = SimpleNamespace(
+        data=None,
+        pods=[POD],
+        entry=entry,
+        tipo_pod=lambda pod: TIPO_POD_DEFAULT,
+        lingua="it",
+        energia_reattiva_attiva=False,
+    )
+
+    entità = s.build_entities(hass, coord)
+
+    padre = next(
+        d
+        for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        if (DOMAIN, entry.entry_id) in d.identifiers
+    )
+    info_account = next(e for e in entità if isinstance(e, s.PodConfiguratiSensor)).device_info
+    info_pod = next(e for e in entità if isinstance(e, s.UltimaDataDisponibileSensor)).device_info
+    assert info_account.identifiers == {(DOMAIN, entry.entry_id)}
+    assert info_pod.identifiers == {(DOMAIN, f"{entry.entry_id}_{POD}")}
+    assert info_pod.via_device_id == padre.id
+    assert not hasattr(info_pod, "via_device")
+
+
+def test_device_info_pod_senza_padre_registrato_usa_via_device(monkeypatch):
+    """Without a registered parent id (HA before 2026.8), the link falls back to via_device."""
+    monkeypatch.setattr(s, "DeviceInfo", _DeviceInfoRigido)
+    entry = _entry()
+
+    info = s._device_info_pod(entry, POD, TIPO_POD_DEFAULT, "it", None)
+
+    assert info.via_device == (DOMAIN, entry.entry_id)
+    assert not hasattr(info, "via_device_id")
 
 
 async def test_build_entities_conta_account_piu_sette_per_pod(hass):
@@ -157,4 +218,6 @@ def test_fascia_corrente_e_un_enum_sull_account():
     sensore = s.FasciaCorrenteSensor(_coord(), _entry())
     assert sensore.options == ["f1", "f2", "f3"]
     assert sensore.translation_key == "fascia_corrente"
-    assert sensore.device_info["identifiers"] == {(DOMAIN, sensore.unique_id.rsplit("_", 2)[0])}
+    assert _campi_dispositivo(sensore.device_info)["identifiers"] == {
+        (DOMAIN, sensore.unique_id.rsplit("_", 2)[0])
+    }

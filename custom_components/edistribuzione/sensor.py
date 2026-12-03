@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 from . import fasce
 from .const import DOMAIN, MAGNITUDE_IMMESSA, MAGNITUDE_PRELEVATA, TIPO_POD_PRODUZIONE
 from .coordinator import EdistribuzioneCoordinator
-from .device_helpers import assicura_dispositivo_padre, collega_al_padre
+from .device_helpers import assicura_dispositivo_padre, campi_collegamento_padre
 from .testi import testo
 
 
@@ -44,14 +44,19 @@ async def async_setup_entry(
     async_add_entities(build_entities(hass, coordinator))
 
 
+def _campi_account(entry: ConfigEntry, lingua: str | None) -> dict[str, Any]:
+    """Fields of the parent account device, as a plain dict (see device_helpers)."""
+    return {
+        "identifiers": {(DOMAIN, entry.entry_id)},
+        "name": "E-Distribuzione",
+        "manufacturer": "E-Distribuzione",
+        "model": testo(lingua, "modello_account"),
+    }
+
+
 def _device_info_account(entry: ConfigEntry, lingua: str | None) -> DeviceInfo:
     """Parent device for all the PODs of this config entry."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name="E-Distribuzione",
-        manufacturer="E-Distribuzione",
-        model=testo(lingua, "modello_account"),
-    )
+    return DeviceInfo(**_campi_account(entry, lingua))
 
 
 def _device_info_pod(
@@ -59,13 +64,13 @@ def _device_info_pod(
 ) -> DeviceInfo:
     """Device for a single POD, linked to the parent account device."""
     chiave = "modello_produzione" if ruolo == TIPO_POD_PRODUZIONE else "modello_prelievo"
-    info = DeviceInfo(
+    return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_{pod}")},
         name=f"POD {pod}",
         manufacturer="E-Distribuzione",
         model=testo(lingua, chiave),
+        **campi_collegamento_padre({(DOMAIN, entry.entry_id)}, id_padre),
     )
-    return collega_al_padre(info, {(DOMAIN, entry.entry_id)}, id_padre)
 
 
 def build_entities(hass, coordinator: EdistribuzioneCoordinator) -> list[SensorEntity]:
@@ -74,7 +79,7 @@ def build_entities(hass, coordinator: EdistribuzioneCoordinator) -> list[SensorE
 
     # Register the parent account device before per-POD devices reference it.
     id_padre = assicura_dispositivo_padre(
-        hass, entry.entry_id, dict(_device_info_account(entry, coordinator.lingua))
+        hass, entry.entry_id, _campi_account(entry, coordinator.lingua)
     )
 
     entities: list[SensorEntity] = [
