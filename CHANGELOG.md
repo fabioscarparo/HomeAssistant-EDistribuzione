@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2
+
+### Fixed
+- **Home Assistant 2026.12 compatibility**: device info is no longer read or set like a
+  dictionary, which Home Assistant 2026.12 reports as deprecated and will stop supporting in
+  2027.12. This removes the `DeviceInfo` deprecation warnings from the log; devices and their
+  links are unchanged.
+
 ## 1.1.1
 
 ### Fixed
