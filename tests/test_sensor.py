@@ -11,6 +11,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import EntityCategory
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.edistribuzione import device_helpers
 from custom_components.edistribuzione import sensor as s
 from custom_components.edistribuzione.const import DOMAIN, TIPO_POD_DEFAULT
 from custom_components.edistribuzione.fasce import FUSO_ITALIA
@@ -97,6 +98,8 @@ def test_modello_dispositivo_segue_la_lingua_del_server(lingua, account, pod):
 async def test_device_info_mai_usato_come_dizionario(hass, monkeypatch):
     """Parent registered from plain fields, POD linked via the DeviceInfo constructor."""
     monkeypatch.setattr(s, "DeviceInfo", _DeviceInfoRigido)
+    # Force the via_device_id path: the parent is only registered on HA 2026.8+.
+    monkeypatch.setattr(device_helpers, "supporta_via_device_id", lambda: True)
     entry = _entry(hass, pods=[POD])
     coord = SimpleNamespace(
         data=None,
